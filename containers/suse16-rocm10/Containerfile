@@ -157,7 +157,7 @@ ARG MPICH_PERFORMANCE_FLAGS="--enable-fast=O3,ndebug --disable-error-checking --
 RUN ./configure \
         MPICHLIB_CFLAGS="-std=gnu17" \
         --prefix=/opt/mpich \
-        --with-device=ch4:ofi:cxi \
+        --with-device=ch4:ofi \
         ${MPICH_PERFORMANCE_FLAGS} \
         --with-libfabric=/opt/libfabric \
         --with-hip-include=/opt/rocm/core-$ROCM_RELEASE/include \
