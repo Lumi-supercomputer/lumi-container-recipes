@@ -127,7 +127,6 @@ RUN wget --output-document=libfabric.tar.bz2 https://github.com/ofiwg/libfabric/
 RUN echo "$LIBFABRIC_SHA256  libfabric.tar.bz2" | sha256sum --check --strict
 RUN tar --extract --no-same-owner --file=libfabric.tar.bz2 --strip-components=1
 RUN ./configure \
-        CFLAGS="-g -O" \
         CPPFLAGS="-I/opt/libcxi/include -I/opt/rocm/core-$ROCM_RELEASE/include" \
         LDFLAGS="-L/opt/rocm/core-$ROCM_RELEASE/lib" \
         PKG_CONFIG_PATH=/opt/libcxi/lib/pkgconfig \
@@ -148,11 +147,15 @@ ARG MPICH_SHA256=928c2f18d350a91443fe8024ad01ce2c6009e9c551e0a73e797fc567f119137
 RUN wget --output-document=mpich.tar.gz https://www.mpich.org/static/downloads/$MPICH_RELEASE/mpich-$MPICH_RELEASE.tar.gz
 RUN echo "$MPICH_SHA256  mpich.tar.gz" | sha256sum --check --strict
 RUN tar --extract --no-same-owner --file=mpich.tar.gz --strip-components=1
+# MPICH recommended flags for performance testing.
+# https://www.mpich.org/static/downloads/5.0.3/mpich-5.0.3-README.md
+ARG MPICH_PERFORMANCE_FLAGS="--enable-fast=O3,ndebug --disable-error-checking --without-timing --without-mpit-pvars"
 # The bundled yaksa uses ATOMIC_VAR_INIT, which C23 (the default of GCC 15) removed. MPICHLIB_CFLAGS stays out of the mpicc wrapper.
 RUN ./configure \
         MPICHLIB_CFLAGS="-std=gnu17" \
         --prefix=/opt/mpich \
-        --with-device=ch4:ofi \
+        --with-device=ch4:ofi:cxi \
+        ${MPICH_PERFORMANCE_FLAGS} \
         --with-libfabric=/opt/libfabric \
         --with-hip-include=/opt/rocm/core-$ROCM_RELEASE/include \
         --with-hip-lib=/opt/rocm/core-$ROCM_RELEASE/lib \
@@ -165,8 +168,10 @@ RUN echo /opt/mpich/lib > /etc/ld.so.conf.d/mpich.conf && ldconfig
 
 # GPU-direct RDMA through libfabric (HMEM). MPICH has it off by default and copies GPU buffers through host memory:
 # osu_bw D D between two LUMI-G nodes gave ~7 GB/s without these and ~24 GB/s with them.
+# MR_HMEM=1 made MPICH register every GPU buffer on every message without caching: osu_latency D D took 15.5 us.
+# With MR_HMEM=0 the cxi provider registers and caches GPU buffers itself: 4.25 us at the same ~24 GB/s.
 ENV MPIR_CVAR_CH4_OFI_ENABLE_HMEM=1
-ENV MPIR_CVAR_CH4_OFI_ENABLE_MR_HMEM=1
+ENV MPIR_CVAR_CH4_OFI_ENABLE_MR_HMEM=0
 
 ## aws-ofi-nccl
 WORKDIR /tmp/build/aws-ofi-nccl
